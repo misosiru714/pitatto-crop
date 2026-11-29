@@ -5,8 +5,24 @@ const targets = [];
 const SCALE_ENABLED = false; // 縮尺ちがい探索は一時封印中。戻すときは true にして、index.html のコメントアウトも外す
 const MAX_TARGETS = 30; // 大きい画像はメモリを食うので、ここで上限を決めておく
 
+/* ---------- 診断ログ（不具合報告用。画像・ファイル名・パスは記録しない） ---------- */
+const VERSION = '1.1.0';
+const DIAG = {errors:[], log:[]};
+function dlog(type, data){
+  DIAG.log.push(Object.assign({t:Math.round(performance.now()), type}, data || {}));
+  if(DIAG.log.length > 80) DIAG.log.shift();
+}
+function derr(e, where){
+  const msg = String((e && e.message) || e).replace(/file:\/\/\/\S*/g, 'file://…').slice(0, 200);
+  DIAG.errors.push({t:Math.round(performance.now()), where, msg});
+  if(DIAG.errors.length > 30) DIAG.errors.shift();
+}
+window.addEventListener('error', e => derr(e.error || e.message, 'window'));
+window.addEventListener('unhandledrejection', e => derr(e.reason, 'promise'));
+
 /* ---------- 分析イベント（GTMのdataLayerへ。画像・ファイル名などの中身は送らず、枚数や形式だけ） ---------- */
 function track(name, params){
+  dlog('track:' + name, params);
   try{ (window.dataLayer = window.dataLayer || []).push(Object.assign({event:name}, params || {})); }catch(e){}
 }
 /* 手動で位置を直した画像を、1枚につき1回だけ数える（自動の一致が外れた頻度の目安） */
@@ -141,7 +157,10 @@ function process(t){
   if(!ref){ render(t); return; }
   t.err = null; t.busy = true; render(t);
   setTimeout(() => {
-    try{ run(t, SCALE_ENABLED && $('#autoScale')?.checked, 1); }catch(e){ t.err = '処理に失敗しました'; }
+    const t0 = performance.now();
+    try{ run(t, SCALE_ENABLED && $('#autoScale')?.checked, 1); }catch(e){ t.err = '処理に失敗しました'; derr(e, 'process'); }
+    t.ms = Math.round(performance.now() - t0);
+    dlog('process', {ms:t.ms, ratio:t.ratio == null ? null : +t.ratio.toFixed(3)});
     t.busy = false; render(t);
   }, 30);
 }
@@ -331,11 +350,12 @@ async function onRef(files){
   try{
     const img = await loadImg(f);
     ref = makeImg(f, img);
+    dlog('ref', {w:ref.w, h:ref.h});
     const th = $('#thRef'); th.textContent = '';
     th.appendChild(toCanvas(ref.canvas, ref.w, ref.h));
     th.append(ref.name + '（' + ref.w + ' × ' + ref.h + '）');
     targets.forEach(process);
-  }catch(e){ $('#thRef').textContent = '読み込めませんでした'; }
+  }catch(e){ derr(e, 'ref'); $('#thRef').textContent = '読み込めませんでした'; }
 }
 async function onTgt(files){
   let skipped = 0, added = 0;
@@ -347,7 +367,7 @@ async function onTgt(files){
       const t = makeImg(f, await loadImg(f));
       if(targets.length >= MAX_TARGETS){ skipped++; updUI(); continue; }
       addTarget(t); added++;
-    }catch(e){ updUI(); }
+    }catch(e){ derr(e, 'load'); updUI(); }
   }
   updCount(skipped);
   if(added) track('crop_loaded', {count:added});
@@ -380,7 +400,7 @@ $('#dS')?.addEventListener('change', () => {
   const t = selected; if(!t || !ref) return;
   const s = Math.min(5, Math.max(0.1, +$('#dS').value || 1));
   t.busy = true; render(t);
-  setTimeout(() => { try{ run(t, false, s); }catch(e){ t.err = '処理に失敗しました'; } t.busy = false; render(t); }, 30);
+  setTimeout(() => { try{ run(t, false, s); }catch(e){ t.err = '処理に失敗しました'; derr(e, 'rescale'); } t.busy = false; render(t); }, 30);
 });
 $('#autoScale')?.addEventListener('change', () => targets.forEach(process));
 $('#dOv').addEventListener('change', renderDetail);
@@ -395,6 +415,26 @@ $('#btnSel').addEventListener('click', () => {
 $('#btnClear').addEventListener('click', () => {
   targets.length = 0; selected = null; $('#grid').textContent = '';
   renderDetail(); updCount(0);
+});
+function buildDiag(){
+  let alphaPct = null;
+  if(ref){ const a = ref.gm.a; let n = 0; for(let i = 0; i < a.length; i += 7) if(a[i] >= 128) n++; alphaPct = Math.round(n / Math.ceil(a.length/7) * 100); }
+  const r3 = v => v == null ? null : +v.toFixed(3);
+  return {
+    tool:'pitatto_crop', version:VERSION, time:new Date().toISOString(),
+    env:{ua:navigator.userAgent, lang:navigator.language, proto:location.protocol, screen:[screen.width, screen.height], viewport:[innerWidth, innerHeight],
+         dpr:window.devicePixelRatio, cores:navigator.hardwareConcurrency || null, memGB:navigator.deviceMemory || null,
+         webp:document.createElement('canvas').toDataURL('image/webp').startsWith('data:image/webp')},
+    settings:{format:$('#fmt').value, suffix:$('#suffix').value, scaleEnabled:SCALE_ENABLED, thresholds:{T_OK, T_MID, DIFF_TOL}, max:MAX_TARGETS},
+    ref: ref ? {size:[ref.w, ref.h], opaquePct:alphaPct} : null,
+    targets: targets.map((t, i) => ({i, orig:[t.ow, t.oh], size:[t.w, t.h], scale:t.s, pos:[t.x, t.y], ratio:r3(t.ratio), cost:r3(t.cost), ms:t.ms == null ? null : t.ms, err:t.err || null, adjusted:!!t.adjusted, checked:!!t.checked})),
+    errors:DIAG.errors, log:DIAG.log
+  };
+}
+$('#btnDiag').addEventListener('click', () => {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  download(new Blob([JSON.stringify(buildDiag(), null, 2)], {type:'application/json'}),
+    'pitatto_crop_diag_' + d.getFullYear() + p(d.getMonth()+1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + '.json');
 });
 $('#max').textContent = MAX_TARGETS;
 updCount(0);
