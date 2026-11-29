@@ -1,4 +1,4 @@
-/* ぴたっとクロップ v1.1.0 — 画面の動き・一致位置の探索・保存(ZIP)処理 */
+/* ぴたっとクロップ v1.2.0 — 画面の動き・一致位置の探索・保存(ZIP)処理 */
 const $ = s => document.querySelector(s);
 let ref = null, selected = null, uid = 0;
 const targets = [];
@@ -6,7 +6,7 @@ const SCALE_ENABLED = false; // 縮尺ちがい探索は一時封印中。戻す
 const MAX_TARGETS = 30; // 大きい画像はメモリを食うので、ここで上限を決めておく
 
 /* ---------- 診断ログ（不具合報告用。画像・ファイル名・パスは記録しない） ---------- */
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const DIAG = {errors:[], log:[]};
 function dlog(type, data){
   DIAG.log.push(Object.assign({t:Math.round(performance.now()), type}, data || {}));
@@ -149,7 +149,7 @@ function findScale(A, B){
 }
 function run(t, auto, s){
   setScale(t, auto ? findScale(ref, t) : s);
-  if(ref.w > t.w || ref.h > t.h){ t.err = '基準（①）のほうが大きいので切り抜けません。②は①以上のサイズ' + (SCALE_ENABLED ? 'にするか、「縮尺ちがいも探す」を使ってください。' : 'にしてください。'); return; }
+  if(ref.w > t.w || ref.h > t.h){ t.err = tr('errBig'); return; }
   t.err = null;
   const r = findMatch(ref, t); t.x = r.x; t.y = r.y; t.cost = r.c; t.ratio = calcRatio(t);
 }
@@ -158,7 +158,7 @@ function process(t){
   t.err = null; t.busy = true; render(t);
   setTimeout(() => {
     const t0 = performance.now();
-    try{ run(t, SCALE_ENABLED && $('#autoScale')?.checked, 1); }catch(e){ t.err = '処理に失敗しました'; derr(e, 'process'); }
+    try{ run(t, SCALE_ENABLED && $('#autoScale')?.checked, 1); }catch(e){ t.err = tr('errFail'); derr(e, 'process'); }
     t.ms = Math.round(performance.now() - t0);
     dlog('process', {ms:t.ms, ratio:t.ratio == null ? null : +t.ratio.toFixed(3)});
     t.busy = false; render(t);
@@ -173,16 +173,16 @@ function level(t){
   return t.ratio >= T_OK ? 'ok' : t.ratio >= T_MID ? 'mid' : 'bad';
 }
 function statusMsg(t){
-  if(!ref) return '①の基準画像を入れると、探索を始めます。';
+  if(!ref) return tr('needRef');
   if(t.err) return t.err;
-  if(t.busy) return '一致する位置を探しています…';
+  if(t.busy) return tr('searching');
   return '';
 }
-const LV = {ok:'ぴったり', mid:'たぶん合ってる（表情などの違い分は下がります）', bad:'怪しい。X / Y で調整するか、縮尺を確認してください', manual:'', busy:''};
+const LV = {get ok(){ return tr('lvOk'); }, get mid(){ return tr('lvMid'); }, get bad(){ return tr('lvBad'); }, manual:'', busy:''};
 
 function render(t){
   const lv = level(t), th = t.thumb, ok = !statusMsg(t);
-  t.dot.className = 'dot ' + lv; t.dot.title = LV[lv] || (t.err || '探索中');
+  t.dot.className = 'dot ' + lv; t.dot.title = LV[lv] || (t.err || tr('searching'));
   const c = th.getContext('2d');
   if(ok){
     const k = Math.min(1, 160/Math.max(ref.w, ref.h));
@@ -220,8 +220,8 @@ function renderDetail(){
   if(document.activeElement !== iy) iy.value = t.y;
   if($('#dS') && document.activeElement !== $('#dS')) $('#dS').value = t.s.toFixed(2);
   const lv = level(t), b = $('#dBadge');
-  b.textContent = (t.ratio != null ? '一致 ' + Math.round(t.ratio*100) + '%：' : '') + LV[lv]; b.className = 'badge ' + lv;
-  $('#dRl').textContent = '切り抜き結果 ' + ref.w + ' × ' + ref.h;
+  b.textContent = (t.ratio != null ? tr('matchPct', Math.round(t.ratio*100)) : '') + LV[lv]; b.className = 'badge ' + lv;
+  $('#dRl').textContent = tr('resultSize', ref.w, ref.h);
 }
 function select(t){
   selected = t;
@@ -232,16 +232,14 @@ function usable(t){ return ref && !t.err && !t.busy; }
 let skippedNote = 0, pending = 0;
 function updUI(){
   document.body.classList.toggle('single', targets.length === 1);
-  $('#thTgt').textContent = targets.length + ' / ' + MAX_TARGETS + ' 枚' +
-    (pending ? '（読み込み中… 残り ' + pending + '）' : '') +
-    (skippedNote ? '（上限を超えた ' + skippedNote + ' 枚は読み込んでいません）' : '');
+  $('#thTgt').textContent = tr('cnt', targets.length, MAX_TARGETS) + (pending ? tr('cntLoad', pending) : '') + (skippedNote ? tr('cntSkip', skippedNote) : '');
   const n = targets.filter(t => t.checked && usable(t)).length;
-  $('#btnZip').textContent = 'ZIPで保存（' + n + '枚）';
+  $('#btnZip').textContent = tr('zipBtn', n);
   $('#btnZip').disabled = n === 0;
   $('#btnSel').disabled = $('#btnClear').disabled = targets.length === 0;
   const c = {ok:0, mid:0, bad:0};
   targets.forEach(t => { const l = level(t); if(l in c) c[l]++; });
-  $('#sum').textContent = targets.length ? ('ぴったり ' + c.ok + ' ／ たぶんOK ' + c.mid + ' ／ 要確認 ' + c.bad + '　（サムネ右上の丸の色）') : '';
+  $('#sum').textContent = targets.length ? tr('sum', c.ok, c.mid, c.bad) : '';
 }
 function updCount(skipped){ skippedNote = skipped; updUI(); }
 
@@ -286,7 +284,7 @@ function makeZip(files){
 async function saveZip(){
   const list = targets.filter(t => t.checked && usable(t));
   if(!list.length) return;
-  const btn = $('#btnZip'); btn.disabled = true; btn.textContent = 'ZIPを作っています…';
+  const btn = $('#btnZip'); btn.disabled = true; btn.textContent = tr('zipMaking');
   const used = {}, files = [];
   for(const t of list){
     let nm = outName(t);
@@ -307,7 +305,7 @@ function addTarget(t){
   el.innerHTML = '<input type="checkbox" class="ck" checked aria-label="ZIPに含める"><canvas class="thc"></canvas><span class="dot busy"></span><div class="tn"></div>';
   el.querySelector('.tn').textContent = t.name;
   t.el = el; t.thumb = el.querySelector('.thc'); t.dot = el.querySelector('.dot');
-  const ck = el.querySelector('.ck');
+  const ck = el.querySelector('.ck'); ck.setAttribute('aria-label', tr('ariaZip'));
   ck.addEventListener('click', e => e.stopPropagation());
   ck.addEventListener('change', () => { t.checked = ck.checked; updUI(); });
   el.addEventListener('click', () => select(t));
@@ -355,7 +353,7 @@ async function onRef(files){
     th.appendChild(toCanvas(ref.canvas, ref.w, ref.h));
     th.append(ref.name + '（' + ref.w + ' × ' + ref.h + '）');
     targets.forEach(process);
-  }catch(e){ derr(e, 'ref'); $('#thRef').textContent = '読み込めませんでした'; }
+  }catch(e){ derr(e, 'ref'); $('#thRef').textContent = tr('loadFail'); }
 }
 async function onTgt(files){
   let skipped = 0, added = 0;
@@ -400,7 +398,7 @@ $('#dS')?.addEventListener('change', () => {
   const t = selected; if(!t || !ref) return;
   const s = Math.min(5, Math.max(0.1, +$('#dS').value || 1));
   t.busy = true; render(t);
-  setTimeout(() => { try{ run(t, false, s); }catch(e){ t.err = '処理に失敗しました'; derr(e, 'rescale'); } t.busy = false; render(t); }, 30);
+  setTimeout(() => { try{ run(t, false, s); }catch(e){ t.err = tr('errFail'); derr(e, 'rescale'); } t.busy = false; render(t); }, 30);
 });
 $('#autoScale')?.addEventListener('change', () => targets.forEach(process));
 $('#dOv').addEventListener('change', renderDetail);
@@ -422,7 +420,7 @@ function buildDiag(){
   const r3 = v => v == null ? null : +v.toFixed(3);
   return {
     tool:'pitatto_crop', version:VERSION, time:new Date().toISOString(),
-    env:{ua:navigator.userAgent, lang:navigator.language, proto:location.protocol, screen:[screen.width, screen.height], viewport:[innerWidth, innerHeight],
+    env:{ua:navigator.userAgent, lang:navigator.language, proto:location.protocol, uiLang:LANG, screen:[screen.width, screen.height], viewport:[innerWidth, innerHeight],
          dpr:window.devicePixelRatio, cores:navigator.hardwareConcurrency || null, memGB:navigator.deviceMemory || null,
          webp:document.createElement('canvas').toDataURL('image/webp').startsWith('data:image/webp')},
     settings:{format:$('#fmt').value, suffix:$('#suffix').value, scaleEnabled:SCALE_ENABLED, thresholds:{T_OK, T_MID, DIFF_TOL}, max:MAX_TARGETS},
@@ -436,5 +434,8 @@ $('#btnDiag').addEventListener('click', () => {
   download(new Blob([JSON.stringify(buildDiag(), null, 2)], {type:'application/json'}),
     'pitatto_crop_diag_' + d.getFullYear() + p(d.getMonth()+1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + '.json');
 });
-$('#max').textContent = MAX_TARGETS;
+function onLangChange(){ updUI(); targets.forEach(render); renderDetail(); }
+$('#lang').value = LANG;
+$('#lang').addEventListener('change', e => setLang(e.target.value));
+applyLang();
 updCount(0);

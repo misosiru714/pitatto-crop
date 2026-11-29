@@ -29,27 +29,28 @@
 </head>
 <body>
 <main>
+  <div class="langbar"><select id="lang" aria-label="Language"><option value="ja">日本語</option><option value="en">English</option><option value="ko">한국어</option></select></div>
   <div class="logo">
     <svg viewBox="0 0 52 52" aria-hidden="true"><rect x="3" y="3" width="46" height="46" rx="11" fill="#1f1b2d"/><rect x="14" y="14" width="24" height="24" rx="3" fill="none" stroke="#ff6fa5" stroke-width="3" stroke-dasharray="6 4"/><circle cx="38" cy="38" r="4" fill="#ff6fa5"/></svg>
-    <h1>ぴたっとクロップ<small>PITATTO CROP ／ 立ち絵差分の位置合わせ切り抜きツール</small></h1>
+    <h1>ぴたっとクロップ<small data-i18n="h1small">PITATTO CROP ／ 立ち絵差分の位置合わせ切り抜きツール</small></h1>
   </div>
-  <p class="lead">切り抜き済みの立ち絵を“型”にして、切り抜き前の差分を同じ位置・同じサイズで切り抜きます。画像は端末の外に送信されず、ブラウザの中だけで処理します。</p>
+  <p class="lead" data-i18n="lead">切り抜き済みの立ち絵を“型”にして、切り抜き前の差分を同じ位置・同じサイズで切り抜きます。画像は端末の外に送信されず、ブラウザの中だけで処理します。</p>
   <ol class="steps">
-    <li>切り抜き済みの立ち絵を①に入れる</li>
-    <li>切り抜き前の差分を②に入れる（複数OK）</li>
-    <li>位置を確認して、PNG / ZIPで保存</li>
+    <li data-i18n="step1">切り抜き済みの立ち絵を①に入れる</li>
+    <li data-i18n="step2">切り抜き前の差分を②に入れる（複数OK）</li>
+    <li data-i18n="step3">位置を確認して、PNG / ZIPで保存</li>
   </ol>
 
   <div class="drops">
     <label class="dz" id="dzRef" tabindex="0">
-      <b>① 切り抜き済みの立ち絵（基準）</b>
-      <small>1枚。ここをクリック、またはドロップ</small>
+      <b data-i18n="dzRefB">① 切り抜き済みの立ち絵（基準）</b>
+      <small data-i18n="dzRefS">1枚。ここをクリック、またはドロップ</small>
       <input type="file" accept="image/*">
       <div class="th" id="thRef"></div>
     </label>
     <label class="dz" id="dzTgt" tabindex="0">
-      <b>② 切り抜き前の立ち絵（差分）</b>
-      <small>複数まとめてOK（最大 <span id="max"></span> 枚）。基準と同じ縮尺であること</small>
+      <b data-i18n="dzTgtB">② 切り抜き前の立ち絵（差分）</b>
+      <small data-i18n="dzTgtS"></small>
       <input type="file" accept="image/*" multiple>
       <div class="th" id="thTgt"></div>
     </label>
@@ -57,49 +58,49 @@
 
   <div class="bar">
     <button class="pri" id="btnZip" disabled>ZIPで保存</button>
-    <button id="btnSel" disabled>全選択 / 全解除</button>
-    <button id="btnClear" disabled>②をクリア</button>
+    <button id="btnSel" disabled data-i18n="selAll">全選択 / 全解除</button>
+    <button id="btnClear" disabled data-i18n="clear2">②をクリア</button>
     <span class="hint" id="sum"></span>
   </div>
   <div class="opts">
     <!-- 封印中（縮尺ちがい探索）: <label class="opt"><input type="checkbox" id="autoScale"> 縮尺ちがいも探す（時間がかかります）</label> -->
-    <label class="opt">保存形式 <select id="fmt"><option value="png">PNG</option><option value="webp">WebP（軽い・やや劣化）</option></select></label>
-    <label class="opt">名前の末尾 <input id="suffix" value="_cropped" size="10"></label>
+    <label class="opt"><span data-i18n="fmtL">保存形式</span> <select id="fmt"><option value="png">PNG</option><option value="webp" data-i18n="webpO">WebP（軽い・やや劣化）</option></select></label>
+    <label class="opt"><span data-i18n="sufL">名前の末尾</span> <input id="suffix" value="_cropped" size="10"></label>
   </div>
 
   <div class="work">
     <div class="grid" id="grid"></div>
     <aside class="detail" id="detail" aria-live="polite">
-      <div class="empty" id="dEmpty">左の一覧から画像を選ぶと、ここで位置を確認・微調整できます。<br>← → キーで前後に切り替え。</div>
+      <div class="empty" id="dEmpty" data-i18n="dEmpty">左の一覧から画像を選ぶと、ここで位置を確認・微調整できます。<br>← → キーで前後に切り替え。</div>
       <div id="dMain" style="display:none">
         <div class="cn" id="dName"></div>
         <div class="msg" id="dMsg"></div>
         <div id="dBody">
           <div class="pair">
-            <div class="pane"><div class="lb">切り抜き前（ピンク枠が一致位置）</div><canvas id="dPv"></canvas></div>
+            <div class="pane"><div class="lb" data-i18n="paneL">切り抜き前（ピンク枠が一致位置）</div><canvas id="dPv"></canvas></div>
             <div class="pane"><div class="lb" id="dRl"></div><canvas id="dCr"></canvas></div>
           </div>
-          <div class="ctl">X <input type="number" id="dIx" min="0" step="1"> Y <input type="number" id="dIy" min="0" step="1"> <!-- 封印中: 倍率 <input type="number" id="dS" min="0.1" max="5" step="0.01" title="②を何倍にして①の大きさに合わせたか（変えると位置を探し直します）"> --> <label class="opt"><input type="checkbox" id="dOv" checked> 重ね表示</label>
-            <button class="pri" id="dSave">この1枚を保存</button>
+          <div class="ctl">X <input type="number" id="dIx" min="0" step="1"> Y <input type="number" id="dIy" min="0" step="1"> <!-- 封印中: 倍率 <input type="number" id="dS" min="0.1" max="5" step="0.01" title="②を何倍にして①の大きさに合わせたか（変えると位置を探し直します）"> --> <label class="opt"><input type="checkbox" id="dOv" checked> <span data-i18n="overlay">重ね表示</span></label>
+            <button class="pri" id="dSave" data-i18n="saveOne">この1枚を保存</button>
             <span class="badge" id="dBadge"></span></div>
         </div>
       </div>
     </aside>
   </div>
   <details class="note">
-    <summary>うまくいかないときは</summary>
+    <summary data-i18n="noteSum">うまくいかないときは</summary>
     <ul>
-      <li>①と②は、同じ縮尺の画像である必要があります。拡大・縮小されていると位置が合いません。</li>
-      <li>一覧の丸印が「要確認」のときは、右のパネルで X / Y を直接調整できます。</li>
-      <li>「一致 ◯%」は、①と明るさがほぼ同じ画素の割合です。表情などが違う差分は、位置が合っていても100%になりません（目安：80%以上でぴったり、55%以上でたぶんOK）。</li>
-      <li>背景が単色で輪郭の少ない画像は、位置がずれやすいことがあります。</li>
-      <li>右パネルのプレビューはドラッグで動かせます。Shift＋矢印キーで1px、Alt も押すと10pxずつ動きます。</li>
-      <li>保存形式（PNG / WebP）と名前の末尾は、上の設定で変えられます。</li>
+      <li data-i18n="n1">①と②は、同じ縮尺の画像である必要があります。拡大・縮小されていると位置が合いません。</li>
+      <li data-i18n="n2">一覧の丸印が「要確認」のときは、右のパネルで X / Y を直接調整できます。</li>
+      <li data-i18n="n3">「一致 ◯%」は、①と明るさがほぼ同じ画素の割合です。表情などが違う差分は、位置が合っていても100%になりません（目安：80%以上でぴったり、55%以上でたぶんOK）。</li>
+      <li data-i18n="n4">背景が単色で輪郭の少ない画像は、位置がずれやすいことがあります。</li>
+      <li data-i18n="n5">右パネルのプレビューはドラッグで動かせます。Shift＋矢印キーで1px、Alt も押すと10pxずつ動きます。</li>
+      <li data-i18n="n6">保存形式（PNG / WebP）と名前の末尾は、上の設定で変えられます。</li>
     </ul>
-    <p class="diagrow"><button id="btnDiag">診断情報を保存（JSON）</button> <span class="hint">不具合は、X の <a href="https://x.com/misono_siru" target="_blank" rel="noopener">@misono_siru</a> に DM で、このファイルを添えて教えてください。画像・ファイル名は含まれません。</span></p>
+    <p class="diagrow"><button id="btnDiag" data-i18n="diagBtn">診断情報を保存（JSON）</button> <span class="hint" data-i18n="diagHint">不具合は、X の <a href="https://x.com/misono_siru" target="_blank" rel="noopener">@misono_siru</a> に DM で、このファイルを添えて教えてください。画像・ファイル名は含まれません。</span></p>
   </details>
 
-  <footer><span>制作：美園ハジメ</span><span>ぴたっとクロップ v1.1.0</span></footer>
+  <footer><span data-i18n="credit">制作：美園ハジメ</span><span>ぴたっとクロップ v1.2.0</span></footer>
 </main>
 
 <script src="assets/legacy-compat.js"></script>
@@ -107,6 +108,7 @@
 <!-- <script src="assets/plugins/ghost-diff.js"></script> -->
 <!-- <script src="assets/plugins/wiggle-align.js"></script> -->
 <!-- <script src="assets/plugins/old_crop_v0.js"></script> -->
+<script src="i18n.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

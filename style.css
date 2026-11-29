@@ -1,4 +1,4 @@
-/* ぴたっとクロップ v1.1.0 — スタイル */
+/* ぴたっとクロップ v1.2.0 — スタイル */
 :root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
   --bg:#f5f2f8;--panel:#ffffff;--ink:#1f1b2d;--sub:#6a6479;--line:#ddd7e6;--acc:#c91f66;--acc-ink:#fff;--hit:#d2422f;--ok:#1f8a5b;--warn:#b7791f;--ck1:#ebe7f0;--ck2:#faf8fc;}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14121c;--panel:#1e1b2a;--ink:#ece8f5;--sub:#a29bb5;--line:#322d44;--acc:#ff6fa5;--acc-ink:#1a0a12;--hit:#ff7b66;--ok:#4fd08f;--warn:#e3b04b;--ck1:#2a2538;--ck2:#332d44;}}
@@ -71,3 +71,5 @@ footer{margin-top:36px;padding-top:16px;border-top:1px solid var(--line);color:v
 #dPv{cursor:move;touch-action:none}
 .diagrow{margin:0 0 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .hint a{color:var(--acc)}
+.langbar{display:flex;justify-content:flex-end;margin-bottom:8px}
+.langbar select{font:inherit;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}
