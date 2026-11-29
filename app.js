@@ -5,6 +5,13 @@ const targets = [];
 const SCALE_ENABLED = false; // 縮尺ちがい探索は一時封印中。戻すときは true にして、index.html のコメントアウトも外す
 const MAX_TARGETS = 30; // 大きい画像はメモリを食うので、ここで上限を決めておく
 
+/* ---------- 分析イベント（GTMのdataLayerへ。画像・ファイル名などの中身は送らず、枚数や形式だけ） ---------- */
+function track(name, params){
+  try{ (window.dataLayer = window.dataLayer || []).push(Object.assign({event:name}, params || {})); }catch(e){}
+}
+/* 手動で位置を直した画像を、1枚につき1回だけ数える（自動の一致が外れた頻度の目安） */
+function markAdjust(t){ if(!t.adjusted){ t.adjusted = true; track('crop_manual_adjust'); } }
+
 /* ---------- 画像まわり ---------- */
 function loadImg(file){
   return new Promise((res, rej) => {
@@ -269,6 +276,7 @@ async function saveZip(){
     files.push({name:nm, data:new Uint8Array(await blob.arrayBuffer())});
   }
   download(makeZip(files), 'cropped.zip');
+  track('crop_export', {method:'zip', format:fmt().ext, count:files.length});
   updUI();
 }
 
@@ -294,11 +302,15 @@ function manualMove(){
   const t = selected; if(!t || !ref) return;
   t.x = Math.min(Math.max(0, Math.round(+$('#dIx').value || 0)), t.w - ref.w);
   t.y = Math.min(Math.max(0, Math.round(+$('#dIy').value || 0)), t.h - ref.h);
-  t.cost = null; t.ratio = calcRatio(t); render(t);
+  t.cost = null; t.ratio = calcRatio(t); markAdjust(t); render(t);
 }
 $('#dIx').addEventListener('input', manualMove);
 $('#dIy').addEventListener('input', manualMove);
-$('#dSave').addEventListener('click', async () => { if(selected && usable(selected)) download(await toBlob(cropCanvas(selected)), outName(selected)); });
+$('#dSave').addEventListener('click', async () => {
+  if(!selected || !usable(selected)) return;
+  download(await toBlob(cropCanvas(selected)), outName(selected));
+  track('crop_export', {method:'single', format:fmt().ext, count:1});
+});
 document.addEventListener('keydown', e => {
   if(e.target.matches('input,select') || !targets.length) return;
   const k = e.key, t = selected;
@@ -306,7 +318,7 @@ document.addEventListener('keydown', e => {
     const d = e.altKey ? 10 : 1;
     t.x = Math.min(Math.max(0, t.x + (k === 'ArrowRight' ? d : k === 'ArrowLeft' ? -d : 0)), t.w - ref.w);
     t.y = Math.min(Math.max(0, t.y + (k === 'ArrowDown' ? d : k === 'ArrowUp' ? -d : 0)), t.h - ref.h);
-    t.cost = null; t.ratio = calcRatio(t); render(t); e.preventDefault(); return;
+    t.cost = null; t.ratio = calcRatio(t); markAdjust(t); render(t); e.preventDefault(); return;
   }
   if(k !== 'ArrowLeft' && k !== 'ArrowRight') return;
   const i = Math.max(0, targets.indexOf(selected)) + (k === 'ArrowRight' ? 1 : -1);
@@ -326,7 +338,7 @@ async function onRef(files){
   }catch(e){ $('#thRef').textContent = '読み込めませんでした'; }
 }
 async function onTgt(files){
-  let skipped = 0;
+  let skipped = 0, added = 0;
   pending += files.length; updUI();
   for(const f of files){
     pending--;
@@ -334,10 +346,11 @@ async function onTgt(files){
     try{
       const t = makeImg(f, await loadImg(f));
       if(targets.length >= MAX_TARGETS){ skipped++; updUI(); continue; }
-      addTarget(t);
+      addTarget(t); added++;
     }catch(e){ updUI(); }
   }
   updCount(skipped);
+  if(added) track('crop_loaded', {count:added});
 }
 function setupDZ(sel, fn){
   const dz = $(sel), inp = dz.querySelector('input');
@@ -359,7 +372,7 @@ setupDZ('#dzTgt', onTgt);
     if(!d) return; const t = selected, p = pos(e);
     t.x = Math.min(Math.max(0, Math.round(d.x + p.x - d.px)), t.w - ref.w);
     t.y = Math.min(Math.max(0, Math.round(d.y + p.y - d.py)), t.h - ref.h);
-    t.cost = null; t.ratio = calcRatio(t); render(t);
+    t.cost = null; t.ratio = calcRatio(t); markAdjust(t); render(t);
   });
   pv.addEventListener('pointerup', () => d = null); pv.addEventListener('pointercancel', () => d = null);
 })();
