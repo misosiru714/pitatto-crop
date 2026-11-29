@@ -1,0 +1,6 @@
+/* shadow-layer v0.3 — 影レイヤー用(試作) */
+.pita-shadow-layer{position:absolute;inset:0;pointer-events:none;mix-blend-mode:multiply;opacity:0}
+.pita-shadow-layer[data-mode="legacy"]{filter:blur(0)}
+.pita-shadow-layer[data-ghost="on"]{opacity:.12}
+@media print{.pita-shadow-layer{display:none}}
+/* TODO: 影の向きを自動で合わせる */

@@ -1,0 +1,293 @@
+/* ぴたっとクロップ v1.0.0 — 画面の動き・一致位置の探索・保存(ZIP)処理 */
+const $ = s => document.querySelector(s);
+let ref = null, selected = null, uid = 0;
+const targets = [];
+const MAX_TARGETS = 30; // 大きい画像はメモリを食うので、ここで上限を決めておく
+
+/* ---------- 画像まわり ---------- */
+function loadImg(file){
+  return new Promise((res, rej) => {
+    const u = URL.createObjectURL(file), i = new Image();
+    i.onload = () => res(i); i.onerror = () => rej(new Error('load')); i.src = u;
+  });
+}
+function toCanvas(src, w, h){
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  c.getContext('2d', {willReadFrequently:true}).drawImage(src, 0, 0, w, h);
+  return c;
+}
+function gm(c){
+  const w = c.width, h = c.height, n = w*h;
+  const d = c.getContext('2d', {willReadFrequently:true}).getImageData(0, 0, w, h).data;
+  const g = new Uint8Array(n), a = new Uint8Array(n);
+  for(let i = 0, j = 0; j < n; i += 4, j++){ g[j] = (d[i]*77 + d[i+1]*150 + d[i+2]*29) >> 8; a[j] = d[i+3]; }
+  return {g, a, w, h};
+}
+function makeImg(file, img){
+  const w = img.naturalWidth, h = img.naturalHeight;
+  const canvas = toCanvas(img, w, h);
+  return {name:file.name, w, h, canvas, gm:gm(canvas)};
+}
+
+/* ---------- 一致位置の探索 ---------- */
+function score(A, B, ox, oy, step, cap){
+  let sum = 0, n = 0;
+  for(let y = 0; y < A.h; y += step){
+    const ra = y*A.w, rb = (y+oy)*B.w + ox;
+    for(let x = 0; x < A.w; x += step){
+      if(A.a[ra+x] < 128) continue;
+      n++;
+      if(B.a[rb+x] < 128){ sum += cap; continue; }
+      const d = A.g[ra+x] - B.g[rb+x];
+      sum += Math.min(d < 0 ? -d : d, cap);
+    }
+  }
+  return n ? sum/n : cap;
+}
+function findMatch(A, B){
+  const cap = 40;
+  const s = Math.max(1, Math.floor(Math.max(B.w, B.h)/300));
+  let cx = 0, cy = 0;
+  if(s > 1){
+    const aw = Math.max(1, Math.round(A.w/s)), ah = Math.max(1, Math.round(A.h/s));
+    const bw = Math.max(aw, Math.round(B.w/s)), bh = Math.max(ah, Math.round(B.h/s));
+    const a = gm(toCanvas(A.canvas, aw, ah)), b = gm(toCanvas(B.canvas, bw, bh));
+    let best = 1e9;
+    for(let y = 0; y <= bh-ah; y++) for(let x = 0; x <= bw-aw; x++){
+      const c = score(a, b, x, y, 2, cap);
+      if(c < best){ best = c; cx = x*s; cy = y*s; }
+    }
+  }
+  const mx = B.w - A.w, my = B.h - A.h, r = s + 2;
+  const x0 = s > 1 ? Math.max(0, cx-r) : 0, x1 = s > 1 ? Math.min(mx, cx+r) : mx;
+  const y0 = s > 1 ? Math.max(0, cy-r) : 0, y1 = s > 1 ? Math.min(my, cy+r) : my;
+  const step = Math.max(1, Math.floor(Math.sqrt(A.w*A.h/150000)));
+  let best = {c:1e9, x:x0, y:y0};
+  for(let y = y0; y <= y1; y++) for(let x = x0; x <= x1; x++){
+    const c = score(A.gm, B.gm, x, y, step, cap);
+    if(c < best.c) best = {c, x, y};
+  }
+  return best;
+}
+function process(t){
+  if(!ref){ render(t); return; }
+  if(ref.w > t.w || ref.h > t.h){ t.err = '基準（①）のほうが大きいので切り抜けません。②は①以上のサイズにしてください。'; render(t); return; }
+  t.err = null; t.busy = true; render(t);
+  setTimeout(() => {
+    const r = findMatch(ref, t);
+    t.x = r.x; t.y = r.y; t.cost = r.c; t.busy = false; render(t);
+  }, 30);
+}
+
+/* ---------- 表示 ---------- */
+function level(t){
+  if(t.err) return 'bad';
+  if(t.busy || !ref) return 'busy';
+  if(t.cost == null) return 'manual';
+  return t.cost < 6 ? 'ok' : t.cost < 15 ? 'mid' : 'bad';
+}
+function statusMsg(t){
+  if(!ref) return '①の基準画像を入れると、探索を始めます。';
+  if(t.err) return t.err;
+  if(t.busy) return '一致する位置を探しています…';
+  return '';
+}
+const LV = {ok:'一致度：ぴったり', mid:'一致度：たぶん合ってる（差分の違い分ずれて見えます）', bad:'一致度：怪しい。X / Y で調整するか、縮尺を確認してください', manual:'手動で位置を調整済み', busy:''};
+
+function render(t){
+  const lv = level(t), th = t.thumb, ok = !statusMsg(t);
+  t.dot.className = 'dot ' + lv; t.dot.title = LV[lv] || (t.err || '探索中');
+  const c = th.getContext('2d');
+  if(ok){
+    const k = Math.min(1, 160/Math.max(ref.w, ref.h));
+    th.width = Math.max(1, Math.round(ref.w*k)); th.height = Math.max(1, Math.round(ref.h*k));
+    th.getContext('2d').drawImage(t.canvas, t.x, t.y, ref.w, ref.h, 0, 0, th.width, th.height);
+  }else{ c.clearRect(0, 0, th.width, th.height); }
+  if(t === selected) renderDetail();
+  updUI();
+}
+function renderDetail(){
+  const t = selected, has = !!t;
+  $('#dEmpty').style.display = has ? 'none' : '';
+  $('#dMain').style.display = has ? '' : 'none';
+  if(!has) return;
+  $('#dName').textContent = t.name + '（' + t.w + ' × ' + t.h + '）';
+  const m = statusMsg(t);
+  $('#dMsg').textContent = m; $('#dMsg').className = 'msg' + (t.err ? ' err' : '');
+  $('#dMsg').style.display = m ? '' : 'none';
+  $('#dBody').style.display = m ? 'none' : '';
+  if(m) return;
+  const pv = $('#dPv'), cr = $('#dCr');
+  pv.width = t.w; pv.height = t.h;
+  const p = pv.getContext('2d');
+  p.drawImage(t.canvas, 0, 0);
+  p.save(); p.fillStyle = 'rgba(0,0,0,.5)'; p.beginPath();
+  p.rect(0, 0, t.w, t.h); p.rect(t.x, t.y, ref.w, ref.h); p.fill('evenodd'); p.restore();
+  p.strokeStyle = '#ff2f86'; p.lineWidth = Math.max(2, t.w/260);
+  p.strokeRect(t.x, t.y, ref.w, ref.h);
+  cr.width = ref.w; cr.height = ref.h;
+  cr.getContext('2d').drawImage(t.canvas, t.x, t.y, ref.w, ref.h, 0, 0, ref.w, ref.h);
+  const ix = $('#dIx'), iy = $('#dIy');
+  ix.max = t.w - ref.w; iy.max = t.h - ref.h;
+  if(document.activeElement !== ix) ix.value = t.x;
+  if(document.activeElement !== iy) iy.value = t.y;
+  const lv = level(t), b = $('#dBadge');
+  b.textContent = LV[lv]; b.className = 'badge ' + lv;
+  $('#dRl').textContent = '切り抜き結果 ' + ref.w + ' × ' + ref.h;
+}
+function select(t){
+  selected = t;
+  targets.forEach(x => x.el.classList.toggle('sel', x === t));
+  renderDetail();
+}
+function usable(t){ return ref && !t.err && !t.busy; }
+let skippedNote = 0, pending = 0;
+function updUI(){
+  document.body.classList.toggle('single', targets.length === 1);
+  $('#thTgt').textContent = targets.length + ' / ' + MAX_TARGETS + ' 枚' +
+    (pending ? '（読み込み中… 残り ' + pending + '）' : '') +
+    (skippedNote ? '（上限を超えた ' + skippedNote + ' 枚は読み込んでいません）' : '');
+  const n = targets.filter(t => t.checked && usable(t)).length;
+  $('#btnZip').textContent = 'ZIPで保存（' + n + '枚）';
+  $('#btnZip').disabled = n === 0;
+  $('#btnSel').disabled = $('#btnClear').disabled = targets.length === 0;
+  const c = {ok:0, mid:0, bad:0};
+  targets.forEach(t => { const l = level(t); if(l in c) c[l]++; });
+  $('#sum').textContent = targets.length ? ('ぴったり ' + c.ok + ' ／ たぶんOK ' + c.mid + ' ／ 要確認 ' + c.bad + '　（サムネ右上の丸の色）') : '';
+}
+function updCount(skipped){ skippedNote = skipped; updUI(); }
+
+/* ---------- 保存（個別 / ZIP） ---------- */
+function outName(t){ return t.name.replace(/\.[^.]+$/, '') + '_cropped.png'; }
+function cropCanvas(t){
+  const c = document.createElement('canvas'); c.width = ref.w; c.height = ref.h;
+  c.getContext('2d').drawImage(t.canvas, t.x, t.y, ref.w, ref.h, 0, 0, ref.w, ref.h);
+  return c;
+}
+const toBlob = c => new Promise(r => c.toBlob(r, 'image/png'));
+function download(blob, name){
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+/* 依存なしの最小ZIP（無圧縮）。PNGはもともと圧縮済みなのでこれで十分 */
+const crcT = (() => { const t = new Uint32Array(256); for(let n = 0; n < 256; n++){ let c = n; for(let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(u){ let c = 0xFFFFFFFF; for(let i = 0; i < u.length; i++) c = crcT[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function makeZip(files){
+  const enc = new TextEncoder(), parts = [], cds = []; let off = 0;
+  for(const f of files){
+    const nm = enc.encode(f.name), crc = crc32(f.data), sz = f.data.length;
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true);
+    h.setUint16(12, 0x21, true); h.setUint32(14, crc, true); h.setUint32(18, sz, true); h.setUint32(22, sz, true); h.setUint16(26, nm.length, true);
+    parts.push(new Uint8Array(h.buffer), nm, f.data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true);
+    c.setUint16(14, 0x21, true); c.setUint32(16, crc, true); c.setUint32(20, sz, true); c.setUint32(24, sz, true); c.setUint16(28, nm.length, true); c.setUint32(42, off, true);
+    cds.push(new Uint8Array(c.buffer), nm);
+    off += 30 + nm.length + sz;
+  }
+  const cdSize = cds.reduce((a, b) => a + b.length, 0);
+  const e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true);
+  e.setUint32(12, cdSize, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...cds, new Uint8Array(e.buffer)], {type:'application/zip'});
+}
+async function saveZip(){
+  const list = targets.filter(t => t.checked && usable(t));
+  if(!list.length) return;
+  const btn = $('#btnZip'); btn.disabled = true; btn.textContent = 'ZIPを作っています…';
+  const used = {}, files = [];
+  for(const t of list){
+    let nm = outName(t);
+    if(used[nm]){ const k = ++used[nm]; nm = nm.replace(/\.png$/, '_' + k + '.png'); } else used[nm] = 1;
+    const blob = await toBlob(cropCanvas(t));
+    files.push({name:nm, data:new Uint8Array(await blob.arrayBuffer())});
+  }
+  download(makeZip(files), 'cropped.zip');
+  updUI();
+}
+
+/* ---------- 対象の追加・操作 ---------- */
+function addTarget(t){
+  t.id = ++uid; t.checked = true;
+  const el = document.createElement('div');
+  el.className = 'tc'; el.tabIndex = 0;
+  el.innerHTML = '<input type="checkbox" class="ck" checked aria-label="ZIPに含める"><canvas class="thc"></canvas><span class="dot busy"></span><div class="tn"></div>';
+  el.querySelector('.tn').textContent = t.name;
+  t.el = el; t.thumb = el.querySelector('.thc'); t.dot = el.querySelector('.dot');
+  const ck = el.querySelector('.ck');
+  ck.addEventListener('click', e => e.stopPropagation());
+  ck.addEventListener('change', () => { t.checked = ck.checked; updUI(); });
+  el.addEventListener('click', () => select(t));
+  el.addEventListener('keydown', e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); select(t); } });
+  $('#grid').appendChild(el);
+  targets.push(t);
+  if(!selected) select(t);
+  process(t);
+}
+function manualMove(){
+  const t = selected; if(!t || !ref) return;
+  t.x = Math.min(Math.max(0, Math.round(+$('#dIx').value || 0)), t.w - ref.w);
+  t.y = Math.min(Math.max(0, Math.round(+$('#dIy').value || 0)), t.h - ref.h);
+  t.cost = null; render(t);
+}
+$('#dIx').addEventListener('input', manualMove);
+$('#dIy').addEventListener('input', manualMove);
+$('#dSave').addEventListener('click', async () => { if(selected && usable(selected)) download(await toBlob(cropCanvas(selected)), outName(selected)); });
+document.addEventListener('keydown', e => {
+  if(e.target.matches('input[type=number]') || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || !targets.length) return;
+  const i = Math.max(0, targets.indexOf(selected)) + (e.key === 'ArrowRight' ? 1 : -1);
+  const t = targets[Math.min(Math.max(0, i), targets.length - 1)];
+  select(t); t.el.scrollIntoView({block:'nearest'}); e.preventDefault();
+});
+
+async function onRef(files){
+  const f = files[0]; if(!f) return;
+  try{
+    const img = await loadImg(f);
+    ref = makeImg(f, img);
+    const th = $('#thRef'); th.textContent = '';
+    th.appendChild(toCanvas(ref.canvas, ref.w, ref.h));
+    th.append(ref.name + '（' + ref.w + ' × ' + ref.h + '）');
+    targets.forEach(process);
+  }catch(e){ $('#thRef').textContent = '読み込めませんでした'; }
+}
+async function onTgt(files){
+  let skipped = 0;
+  pending += files.length; updUI();
+  for(const f of files){
+    pending--;
+    if(targets.length >= MAX_TARGETS){ skipped++; updUI(); continue; }
+    try{
+      const t = makeImg(f, await loadImg(f));
+      if(targets.length >= MAX_TARGETS){ skipped++; updUI(); continue; }
+      addTarget(t);
+    }catch(e){ updUI(); }
+  }
+  updCount(skipped);
+}
+function setupDZ(sel, fn){
+  const dz = $(sel), inp = dz.querySelector('input');
+  inp.addEventListener('change', () => { fn([...inp.files]); inp.value = ''; });
+  ['dragenter','dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('over'); }));
+  ['dragleave','drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('over'); }));
+  dz.addEventListener('drop', e => fn([...e.dataTransfer.files].filter(f => f.type.startsWith('image/'))));
+  dz.addEventListener('keydown', e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); inp.click(); } });
+}
+setupDZ('#dzRef', onRef);
+setupDZ('#dzTgt', onTgt);
+
+$('#btnZip').addEventListener('click', saveZip);
+$('#btnSel').addEventListener('click', () => {
+  const all = targets.every(t => t.checked);
+  targets.forEach(t => { t.checked = !all; t.el.querySelector('.ck').checked = !all; });
+  updUI();
+});
+$('#btnClear').addEventListener('click', () => {
+  targets.length = 0; selected = null; $('#grid').textContent = '';
+  renderDetail(); updCount(0);
+});
+$('#max').textContent = MAX_TARGETS;
+updCount(0);
