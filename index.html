@@ -9,6 +9,12 @@
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="assets/shadow-layer.css">
 <!-- <link rel="stylesheet" href="assets/theme-neon-nightmare.css"> -->
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-T8ZRMBXF"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 </head>
 <body>
 <main>
@@ -44,6 +50,11 @@
     <button id="btnClear" disabled>②をクリア</button>
     <span class="hint" id="sum"></span>
   </div>
+  <div class="opts">
+    <!-- 封印中（縮尺ちがい探索）: <label class="opt"><input type="checkbox" id="autoScale"> 縮尺ちがいも探す（時間がかかります）</label> -->
+    <label class="opt">保存形式 <select id="fmt"><option value="png">PNG</option><option value="webp">WebP（軽い・やや劣化）</option></select></label>
+    <label class="opt">名前の末尾 <input id="suffix" value="_cropped" size="10"></label>
+  </div>
 
   <div class="work">
     <div class="grid" id="grid"></div>
@@ -57,7 +68,7 @@
             <div class="pane"><div class="lb">切り抜き前（ピンク枠が一致位置）</div><canvas id="dPv"></canvas></div>
             <div class="pane"><div class="lb" id="dRl"></div><canvas id="dCr"></canvas></div>
           </div>
-          <div class="ctl">X <input type="number" id="dIx" min="0" step="1"> Y <input type="number" id="dIy" min="0" step="1">
+          <div class="ctl">X <input type="number" id="dIx" min="0" step="1"> Y <input type="number" id="dIy" min="0" step="1"> <!-- 封印中: 倍率 <input type="number" id="dS" min="0.1" max="5" step="0.01" title="②を何倍にして①の大きさに合わせたか（変えると位置を探し直します）"> --> <label class="opt"><input type="checkbox" id="dOv" checked> 重ね表示</label>
             <button class="pri" id="dSave">この1枚を保存</button>
             <span class="badge" id="dBadge"></span></div>
         </div>
@@ -69,12 +80,14 @@
     <ul>
       <li>①と②は、同じ縮尺の画像である必要があります。拡大・縮小されていると位置が合いません。</li>
       <li>一覧の丸印が「要確認」のときは、右のパネルで X / Y を直接調整できます。</li>
+      <li>「一致 ◯%」は、①と明るさがほぼ同じ画素の割合です。表情などが違う差分は、位置が合っていても100%になりません（目安：80%以上でぴったり、55%以上でたぶんOK）。</li>
       <li>背景が単色で輪郭の少ない画像は、位置がずれやすいことがあります。</li>
-      <li>保存されるのは PNG で、ファイル名は「元の名前_cropped.png」になります。</li>
+      <li>右パネルのプレビューはドラッグで動かせます。Shift＋矢印キーで1px、Alt も押すと10pxずつ動きます。</li>
+      <li>保存形式（PNG / WebP）と名前の末尾は、上の設定で変えられます。</li>
     </ul>
   </details>
 
-  <footer><span>制作：美園ハジメ</span><span>ぴたっとクロップ v1.0.0</span></footer>
+  <footer><span>制作：美園ハジメ</span><span>ぴたっとクロップ v1.1.0</span></footer>
 </main>
 
 <script src="assets/legacy-compat.js"></script>

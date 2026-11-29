@@ -1,7 +1,8 @@
-/* ぴたっとクロップ v1.0.0 — 画面の動き・一致位置の探索・保存(ZIP)処理 */
+/* ぴたっとクロップ v1.1.0 — 画面の動き・一致位置の探索・保存(ZIP)処理 */
 const $ = s => document.querySelector(s);
 let ref = null, selected = null, uid = 0;
 const targets = [];
+const SCALE_ENABLED = false; // 縮尺ちがい探索は一時封印中。戻すときは true にして、index.html のコメントアウトも外す
 const MAX_TARGETS = 30; // 大きい画像はメモリを食うので、ここで上限を決めておく
 
 /* ---------- 画像まわり ---------- */
@@ -26,10 +27,25 @@ function gm(c){
 function makeImg(file, img){
   const w = img.naturalWidth, h = img.naturalHeight;
   const canvas = toCanvas(img, w, h);
-  return {name:file.name, w, h, canvas, gm:gm(canvas)};
+  return {name:file.name, w, h, canvas, gm:gm(canvas), ow:w, oh:h, ocanvas:canvas, s:1};
 }
 
 /* ---------- 一致位置の探索 ---------- */
+/* 「一致 ◯%」= ①の不透明な画素のうち、②と明るさがほぼ同じ画素の割合。判定のしきい値は目安なので調整可 */
+const T_OK = 0.80, T_MID = 0.55, DIFF_TOL = 24;
+function calcRatio(t){
+  const A = ref.gm, B = t.gm, step = Math.max(1, Math.floor(Math.sqrt(ref.w*ref.h/150000)));
+  let n = 0, ok = 0;
+  for(let y = 0; y < A.h; y += step){
+    const ra = y*A.w, rb = (y+t.y)*B.w + t.x;
+    for(let x = 0; x < A.w; x += step){
+      if(A.a[ra+x] < 128) continue;
+      n++;
+      if(B.a[rb+x] >= 128 && Math.abs(A.g[ra+x] - B.g[rb+x]) <= DIFF_TOL) ok++;
+    }
+  }
+  return n ? ok/n : 0;
+}
 function score(A, B, ox, oy, step, cap){
   let sum = 0, n = 0;
   for(let y = 0; y < A.h; y += step){
@@ -45,37 +61,81 @@ function score(A, B, ox, oy, step, cap){
   return n ? sum/n : cap;
 }
 function findMatch(A, B){
-  const cap = 40;
-  const s = Math.max(1, Math.floor(Math.max(B.w, B.h)/300));
-  let cx = 0, cy = 0;
+  const cap = 40, mx = B.w - A.w, my = B.h - A.h;
+  const s = Math.max(1, Math.round(Math.max(B.w, B.h)/200));
+  let cands = [{x:0, y:0, full:true}];
   if(s > 1){
+    /* 1) 縮小して全位置を粗く採点し、「谷」になっている上位3か所を候補にする */
     const aw = Math.max(1, Math.round(A.w/s)), ah = Math.max(1, Math.round(A.h/s));
     const bw = Math.max(aw, Math.round(B.w/s)), bh = Math.max(ah, Math.round(B.h/s));
     const a = gm(toCanvas(A.canvas, aw, ah)), b = gm(toCanvas(B.canvas, bw, bh));
-    let best = 1e9;
-    for(let y = 0; y <= bh-ah; y++) for(let x = 0; x <= bw-aw; x++){
-      const c = score(a, b, x, y, 2, cap);
-      if(c < best){ best = c; cx = x*s; cy = y*s; }
+    const W = bw-aw+1, H = bh-ah+1, g = new Float32Array(W*H), lm = [];
+    for(let y = 0; y < H; y++) for(let x = 0; x < W; x++) g[y*W+x] = score(a, b, x, y, 2, cap);
+    for(let y = 0; y < H; y++) for(let x = 0; x < W; x++){
+      const v = g[y*W+x]; let ok = true;
+      for(let dy = -1; dy <= 1 && ok; dy++) for(let dx = -1; dx <= 1; dx++){
+        const xx = x+dx, yy = y+dy;
+        if((dx || dy) && xx >= 0 && yy >= 0 && xx < W && yy < H && g[yy*W+xx] < v){ ok = false; break; }
+      }
+      if(ok) lm.push({c:v, x:x*s, y:y*s});
     }
+    lm.sort((p, q) => p.c - q.c);
+    cands = lm.slice(0, 3);
   }
-  const mx = B.w - A.w, my = B.h - A.h, r = s + 2;
-  const x0 = s > 1 ? Math.max(0, cx-r) : 0, x1 = s > 1 ? Math.min(mx, cx+r) : mx;
-  const y0 = s > 1 ? Math.max(0, cy-r) : 0, y1 = s > 1 ? Math.min(my, cy+r) : my;
-  const step = Math.max(1, Math.floor(Math.sqrt(A.w*A.h/150000)));
-  let best = {c:1e9, x:x0, y:y0};
-  for(let y = y0; y <= y1; y++) for(let x = x0; x <= x1; x++){
-    const c = score(A.gm, B.gm, x, y, step, cap);
-    if(c < best.c) best = {c, x, y};
+  const px = A.w*A.h, lo = Math.max(1, Math.floor(Math.sqrt(px/20000))), hi = Math.max(1, Math.floor(Math.sqrt(px/150000)));
+  const scan = (x0, x1, y0, y1, step) => {
+    let b = {c:1e9, x:x0, y:y0};
+    for(let y = y0; y <= y1; y++) for(let x = x0; x <= x1; x++){
+      const c = score(A.gm, B.gm, x, y, step, cap);
+      if(c < b.c) b = {c, x, y};
+    }
+    return b;
+  };
+  /* 2) 各候補の周りを軽い間引きで比べて勝者を決め、3) 勝者の±2pxだけを細かく詰める */
+  const r = s + 2; let best = {c:1e9, x:0, y:0};
+  for(const p of cands){
+    const w = p.full ? scan(0, mx, 0, my, lo) : scan(Math.max(0, p.x-r), Math.min(mx, p.x+r), Math.max(0, p.y-r), Math.min(my, p.y+r), lo);
+    if(w.c < best.c) best = w;
   }
-  return best;
+  return scan(Math.max(0, best.x-2), Math.min(mx, best.x+2), Math.max(0, best.y-2), Math.min(my, best.y+2), hi);
+}
+/* ②を s 倍にして①と同じ縮尺にそろえる（元画像からの1回だけの拡縮） */
+function setScale(t, s){
+  t.s = s;
+  t.canvas = s === 1 ? t.ocanvas : toCanvas(t.ocanvas, Math.max(1, Math.round(t.ow*s)), Math.max(1, Math.round(t.oh*s)));
+  t.w = t.canvas.width; t.h = t.canvas.height; t.gm = gm(t.canvas);
+}
+/* 倍率を0.4〜2.5倍で粗く探し、見つけた付近を細かく詰める */
+function findScale(A, B){
+  const f = Math.max(1, Math.floor(Math.max(B.ow, B.oh)/160));
+  const a = gm(toCanvas(A.canvas, Math.max(1, Math.round(A.w/f)), Math.max(1, Math.round(A.h/f))));
+  let best = {c:1e9, s:1};
+  const tryS = s => {
+    const bw = Math.round(B.ow*s/f), bh = Math.round(B.oh*s/f);
+    if(bw < a.w || bh < a.h) return;
+    const b = gm(toCanvas(B.ocanvas, bw, bh));
+    for(let y = 0; y <= bh-a.h; y++) for(let x = 0; x <= bw-a.w; x++){
+      const c = score(a, b, x, y, 3, 40);
+      if(c < best.c) best = {c, s};
+    }
+  };
+  for(let s = 0.4; s <= 2.5; s *= 1.08) tryS(s);
+  const c0 = best.s;
+  for(let s = c0/1.06; s <= c0*1.06; s *= 1.015) tryS(s);
+  return Math.abs(best.s - 1) < 0.02 ? 1 : best.s;
+}
+function run(t, auto, s){
+  setScale(t, auto ? findScale(ref, t) : s);
+  if(ref.w > t.w || ref.h > t.h){ t.err = '基準（①）のほうが大きいので切り抜けません。②は①以上のサイズ' + (SCALE_ENABLED ? 'にするか、「縮尺ちがいも探す」を使ってください。' : 'にしてください。'); return; }
+  t.err = null;
+  const r = findMatch(ref, t); t.x = r.x; t.y = r.y; t.cost = r.c; t.ratio = calcRatio(t);
 }
 function process(t){
   if(!ref){ render(t); return; }
-  if(ref.w > t.w || ref.h > t.h){ t.err = '基準（①）のほうが大きいので切り抜けません。②は①以上のサイズにしてください。'; render(t); return; }
   t.err = null; t.busy = true; render(t);
   setTimeout(() => {
-    const r = findMatch(ref, t);
-    t.x = r.x; t.y = r.y; t.cost = r.c; t.busy = false; render(t);
+    try{ run(t, SCALE_ENABLED && $('#autoScale')?.checked, 1); }catch(e){ t.err = '処理に失敗しました'; }
+    t.busy = false; render(t);
   }, 30);
 }
 
@@ -83,8 +143,8 @@ function process(t){
 function level(t){
   if(t.err) return 'bad';
   if(t.busy || !ref) return 'busy';
-  if(t.cost == null) return 'manual';
-  return t.cost < 6 ? 'ok' : t.cost < 15 ? 'mid' : 'bad';
+  if(t.ratio == null) return 'manual';
+  return t.ratio >= T_OK ? 'ok' : t.ratio >= T_MID ? 'mid' : 'bad';
 }
 function statusMsg(t){
   if(!ref) return '①の基準画像を入れると、探索を始めます。';
@@ -92,7 +152,7 @@ function statusMsg(t){
   if(t.busy) return '一致する位置を探しています…';
   return '';
 }
-const LV = {ok:'一致度：ぴったり', mid:'一致度：たぶん合ってる（差分の違い分ずれて見えます）', bad:'一致度：怪しい。X / Y で調整するか、縮尺を確認してください', manual:'手動で位置を調整済み', busy:''};
+const LV = {ok:'ぴったり', mid:'たぶん合ってる（表情などの違い分は下がります）', bad:'怪しい。X / Y で調整するか、縮尺を確認してください', manual:'', busy:''};
 
 function render(t){
   const lv = level(t), th = t.thumb, ok = !statusMsg(t);
@@ -111,7 +171,7 @@ function renderDetail(){
   $('#dEmpty').style.display = has ? 'none' : '';
   $('#dMain').style.display = has ? '' : 'none';
   if(!has) return;
-  $('#dName').textContent = t.name + '（' + t.w + ' × ' + t.h + '）';
+  $('#dName').textContent = t.name + '（' + t.ow + ' × ' + t.oh + '）';
   const m = statusMsg(t);
   $('#dMsg').textContent = m; $('#dMsg').className = 'msg' + (t.err ? ' err' : '');
   $('#dMsg').style.display = m ? '' : 'none';
@@ -123,6 +183,7 @@ function renderDetail(){
   p.drawImage(t.canvas, 0, 0);
   p.save(); p.fillStyle = 'rgba(0,0,0,.5)'; p.beginPath();
   p.rect(0, 0, t.w, t.h); p.rect(t.x, t.y, ref.w, ref.h); p.fill('evenodd'); p.restore();
+  if($('#dOv').checked){ p.globalAlpha = .5; p.drawImage(ref.canvas, t.x, t.y); p.globalAlpha = 1; }
   p.strokeStyle = '#ff2f86'; p.lineWidth = Math.max(2, t.w/260);
   p.strokeRect(t.x, t.y, ref.w, ref.h);
   cr.width = ref.w; cr.height = ref.h;
@@ -131,8 +192,9 @@ function renderDetail(){
   ix.max = t.w - ref.w; iy.max = t.h - ref.h;
   if(document.activeElement !== ix) ix.value = t.x;
   if(document.activeElement !== iy) iy.value = t.y;
+  if($('#dS') && document.activeElement !== $('#dS')) $('#dS').value = t.s.toFixed(2);
   const lv = level(t), b = $('#dBadge');
-  b.textContent = LV[lv]; b.className = 'badge ' + lv;
+  b.textContent = (t.ratio != null ? '一致 ' + Math.round(t.ratio*100) + '%：' : '') + LV[lv]; b.className = 'badge ' + lv;
   $('#dRl').textContent = '切り抜き結果 ' + ref.w + ' × ' + ref.h;
 }
 function select(t){
@@ -158,13 +220,14 @@ function updUI(){
 function updCount(skipped){ skippedNote = skipped; updUI(); }
 
 /* ---------- 保存（個別 / ZIP） ---------- */
-function outName(t){ return t.name.replace(/\.[^.]+$/, '') + '_cropped.png'; }
+function fmt(){ return $('#fmt').value === 'webp' ? {ext:'webp', mime:'image/webp'} : {ext:'png', mime:'image/png'}; }
+function outName(t){ const sf = ($('#suffix').value || '').replace(/[\\/:*?"<>|]/g, ''); return t.name.replace(/\.[^.]+$/, '') + sf + '.' + fmt().ext; }
 function cropCanvas(t){
   const c = document.createElement('canvas'); c.width = ref.w; c.height = ref.h;
   c.getContext('2d').drawImage(t.canvas, t.x, t.y, ref.w, ref.h, 0, 0, ref.w, ref.h);
   return c;
 }
-const toBlob = c => new Promise(r => c.toBlob(r, 'image/png'));
+const toBlob = c => new Promise(r => c.toBlob(r, fmt().mime, 0.92));
 function download(blob, name){
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name;
@@ -201,7 +264,7 @@ async function saveZip(){
   const used = {}, files = [];
   for(const t of list){
     let nm = outName(t);
-    if(used[nm]){ const k = ++used[nm]; nm = nm.replace(/\.png$/, '_' + k + '.png'); } else used[nm] = 1;
+    if(used[nm]){ const k = ++used[nm]; nm = nm.replace(/(\.\w+)$/, '_' + k + '$1'); } else used[nm] = 1;
     const blob = await toBlob(cropCanvas(t));
     files.push({name:nm, data:new Uint8Array(await blob.arrayBuffer())});
   }
@@ -231,16 +294,24 @@ function manualMove(){
   const t = selected; if(!t || !ref) return;
   t.x = Math.min(Math.max(0, Math.round(+$('#dIx').value || 0)), t.w - ref.w);
   t.y = Math.min(Math.max(0, Math.round(+$('#dIy').value || 0)), t.h - ref.h);
-  t.cost = null; render(t);
+  t.cost = null; t.ratio = calcRatio(t); render(t);
 }
 $('#dIx').addEventListener('input', manualMove);
 $('#dIy').addEventListener('input', manualMove);
 $('#dSave').addEventListener('click', async () => { if(selected && usable(selected)) download(await toBlob(cropCanvas(selected)), outName(selected)); });
 document.addEventListener('keydown', e => {
-  if(e.target.matches('input[type=number]') || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || !targets.length) return;
-  const i = Math.max(0, targets.indexOf(selected)) + (e.key === 'ArrowRight' ? 1 : -1);
-  const t = targets[Math.min(Math.max(0, i), targets.length - 1)];
-  select(t); t.el.scrollIntoView({block:'nearest'}); e.preventDefault();
+  if(e.target.matches('input,select') || !targets.length) return;
+  const k = e.key, t = selected;
+  if(e.shiftKey && t && ref && !t.err && !t.busy && k.startsWith('Arrow')){
+    const d = e.altKey ? 10 : 1;
+    t.x = Math.min(Math.max(0, t.x + (k === 'ArrowRight' ? d : k === 'ArrowLeft' ? -d : 0)), t.w - ref.w);
+    t.y = Math.min(Math.max(0, t.y + (k === 'ArrowDown' ? d : k === 'ArrowUp' ? -d : 0)), t.h - ref.h);
+    t.cost = null; t.ratio = calcRatio(t); render(t); e.preventDefault(); return;
+  }
+  if(k !== 'ArrowLeft' && k !== 'ArrowRight') return;
+  const i = Math.max(0, targets.indexOf(selected)) + (k === 'ArrowRight' ? 1 : -1);
+  const n = targets[Math.min(Math.max(0, i), targets.length - 1)];
+  select(n); n.el.scrollIntoView({block:'nearest'}); e.preventDefault();
 });
 
 async function onRef(files){
@@ -278,6 +349,29 @@ function setupDZ(sel, fn){
 }
 setupDZ('#dzRef', onRef);
 setupDZ('#dzTgt', onTgt);
+
+/* プレビューをドラッグして位置を動かす */
+(function(){
+  const pv = $('#dPv'); let d = null;
+  const pos = e => { const r = pv.getBoundingClientRect(); return {x:(e.clientX-r.left)*pv.width/r.width, y:(e.clientY-r.top)*pv.height/r.height}; };
+  pv.addEventListener('pointerdown', e => { const t = selected; if(!t || !ref) return; const p = pos(e); d = {px:p.x, py:p.y, x:t.x, y:t.y}; pv.setPointerCapture(e.pointerId); });
+  pv.addEventListener('pointermove', e => {
+    if(!d) return; const t = selected, p = pos(e);
+    t.x = Math.min(Math.max(0, Math.round(d.x + p.x - d.px)), t.w - ref.w);
+    t.y = Math.min(Math.max(0, Math.round(d.y + p.y - d.py)), t.h - ref.h);
+    t.cost = null; t.ratio = calcRatio(t); render(t);
+  });
+  pv.addEventListener('pointerup', () => d = null); pv.addEventListener('pointercancel', () => d = null);
+})();
+$('#dS')?.addEventListener('change', () => {
+  const t = selected; if(!t || !ref) return;
+  const s = Math.min(5, Math.max(0.1, +$('#dS').value || 1));
+  t.busy = true; render(t);
+  setTimeout(() => { try{ run(t, false, s); }catch(e){ t.err = '処理に失敗しました'; } t.busy = false; render(t); }, 30);
+});
+$('#autoScale')?.addEventListener('change', () => targets.forEach(process));
+$('#dOv').addEventListener('change', renderDetail);
+if(!document.createElement('canvas').toDataURL('image/webp').startsWith('data:image/webp')) $('#fmt option[value=webp]').disabled = true;
 
 $('#btnZip').addEventListener('click', saveZip);
 $('#btnSel').addEventListener('click', () => {
