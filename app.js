@@ -434,8 +434,10 @@ $('#btnDiag').addEventListener('click', () => {
   download(new Blob([JSON.stringify(buildDiag(), null, 2)], {type:'application/json'}),
     'pitatto_crop_diag_' + d.getFullYear() + p(d.getMonth()+1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + '.json');
 });
-function onLangChange(){ updUI(); targets.forEach(render); renderDetail(); }
-$('#lang').value = LANG;
-$('#lang').addEventListener('change', e => setLang(e.target.value));
+function onLangChange(){
+  updUI(); targets.forEach(render); renderDetail();
+  document.querySelectorAll('.lg').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lang === LANG)));
+}
+document.querySelectorAll('.lg').forEach(b => b.addEventListener('click', () => setLang(b.dataset.lang)));
 applyLang();
 updCount(0);
