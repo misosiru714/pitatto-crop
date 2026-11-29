@@ -5,6 +5,11 @@ const I18N = {
 "Pitatto Crop | Crop character variants to match a reference",
 "Pitatto Crop | 스탠딩 일러스트 차분을 같은 위치·크기로 자르기"
 ],
+"metaDescription": [
+"切り抜き済みの立ち絵を基準に、切り抜き前の立ち絵差分を同じ位置・同じサイズで切り抜く無料ツール。",
+"Batch crop character variants and standing character images to match a cropped reference. Images stay in your browser.",
+"이미 자른 스탠딩 일러스트를 기준으로 차분 이미지를 같은 위치·크기로 잘라내는 무료 도구."
+],
 "h1small": [
 "PITATTO CROP ／ 立ち絵差分の位置合わせ切り抜きツール",
 "PITATTO CROP / Position-matched cropping for character variants",
@@ -244,6 +249,22 @@ function tr(key, ...a){
 }
 function applyLang(){
   document.documentElement.lang = LANG; document.title = tr('title');
+  const description = tr('metaDescription');
+  const metaDescription = document.querySelector('meta[name="description"]');
+  if(metaDescription) metaDescription.setAttribute('content', description);
+  const ogTitle = document.querySelector('meta[property="og:title"]');
+  if(ogTitle) ogTitle.setAttribute('content', tr('title'));
+  const ogDescription = document.querySelector('meta[property="og:description"]');
+  if(ogDescription) ogDescription.setAttribute('content', description);
+  const twitterTitle = document.querySelector('meta[name="twitter:title"]');
+  if(twitterTitle) twitterTitle.setAttribute('content', tr('title'));
+  const twitterDescription = document.querySelector('meta[name="twitter:description"]');
+  if(twitterDescription) twitterDescription.setAttribute('content', description);
+  document.querySelectorAll('meta[property="og:locale"]').forEach(el => el.remove());
+  const ogLocale = document.createElement('meta');
+  ogLocale.setAttribute('property', 'og:locale');
+  ogLocale.setAttribute('content', LANG === 'ja' ? 'ja_JP' : LANG === 'ko' ? 'ko_KR' : 'en_US');
+  document.head.appendChild(ogLocale);
   document.querySelectorAll('[data-i18n]').forEach(el => { el.innerHTML = tr(el.dataset.i18n, MAX_TARGETS); });
   if(typeof onLangChange === 'function') onLangChange();
 }
