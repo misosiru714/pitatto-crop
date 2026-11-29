@@ -2,27 +2,27 @@
 const I18N = {
 "title": [
 "ぴたっとクロップ｜立ち絵の差分を同じ位置・サイズで切り抜くツール",
-"Pitatto Crop | Crop sprite variants to match a reference",
+"Pitatto Crop | Crop character variants to match a reference",
 "Pitatto Crop | 스탠딩 일러스트 차분을 같은 위치·크기로 자르기"
 ],
 "h1small": [
 "PITATTO CROP ／ 立ち絵差分の位置合わせ切り抜きツール",
-"PITATTO CROP / Position-matched cropping for sprite variants",
+"PITATTO CROP / Position-matched cropping for character variants",
 "PITATTO CROP / 스탠딩 일러스트 차분 위치 맞춤 크롭 도구"
 ],
 "lead": [
 "切り抜き済みの立ち絵を“型”にして、切り抜き前の差分を同じ位置・同じサイズで切り抜きます。画像は端末の外に送信されず、ブラウザの中だけで処理します。",
-"Use your already-cropped sprite as a template and crop the uncropped variants at the same position and size. Images never leave your device; everything runs in your browser.",
+"Use your already-cropped character image as a template and crop the uncropped variants at the same position and size. Images never leave your device; everything runs in your browser.",
 "이미 잘라낸 스탠딩 일러스트를 기준으로, 자르기 전 차분을 같은 위치·같은 크기로 잘라냅니다. 이미지는 기기 밖으로 전송되지 않고 브라우저 안에서만 처리됩니다."
 ],
 "step1": [
 "切り抜き済みの立ち絵を①に入れる",
-"Drop the cropped sprite into ①",
+"Drop the cropped character image into ①",
 "자른 일러스트를 ①에 넣기"
 ],
 "step2": [
 "切り抜き前の差分を②に入れる（複数OK）",
-"Drop the uncropped variants into ② (multiple OK)",
+"Drop the uncropped character variants into ② (multiple OK)",
 "자르기 전 차분을 ②에 넣기 (여러 장 가능)"
 ],
 "step3": [
@@ -32,7 +32,7 @@ const I18N = {
 ],
 "dzRefB": [
 "① 切り抜き済みの立ち絵（基準）",
-"① Cropped sprite (reference)",
+"① Cropped character (reference)",
 "① 자른 일러스트 (기준)"
 ],
 "dzRefS": [
@@ -42,7 +42,7 @@ const I18N = {
 ],
 "dzTgtB": [
 "② 切り抜き前の立ち絵（差分）",
-"② Uncropped sprites (variants)",
+"② Uncropped characters (variants)",
 "② 자르기 전 일러스트 (차분)"
 ],
 "dzTgtS": [
